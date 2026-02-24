@@ -42,18 +42,82 @@ resource "aws_security_group" "web" {
   }
 }
 
-# ─── APP TIER SECURITY GROUP (Private EC2) ────────────────────────────────────
-resource "aws_security_group" "app" {
-  name        = "${var.project_name}-${var.environment}-app-sg"
-  description = "App tier: accepts traffic from Web SG only"
+# ─── WEB ALB SECURITY GROUP (Internet-facing ALB) ────────────────────────────
+resource "aws_security_group" "web_alb" {
+  name        = "${var.project_name}-${var.environment}-web-alb-sg"
+  description = "Web ALB: HTTP/HTTPS from internet"
   vpc_id      = var.vpc_id
 
   ingress {
-    description     = "App port from Web tier"
+    description = "HTTP from internet"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "HTTPS from internet"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "All outbound"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-web-alb-sg"
+    Tier = "Web"
+  }
+}
+
+# ─── APP ALB SECURITY GROUP (Internal ALB) ───────────────────────────────────
+resource "aws_security_group" "app_alb" {
+  name        = "${var.project_name}-${var.environment}-app-alb-sg"
+  description = "App ALB: port 8000 from Web EC2 tier"
+  vpc_id      = var.vpc_id
+
+  ingress {
+    description     = "App port from Web EC2 tier"
     from_port       = 8000
     to_port         = 8000
     protocol        = "tcp"
     security_groups = [aws_security_group.web.id]
+  }
+
+  egress {
+    description = "All outbound"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-app-alb-sg"
+    Tier = "Application"
+  }
+}
+
+# ─── APP TIER SECURITY GROUP (Private EC2) ────────────────────────────────────
+resource "aws_security_group" "app" {
+  name        = "${var.project_name}-${var.environment}-app-sg"
+  description = "App tier: accepts traffic from App ALB only"
+  vpc_id      = var.vpc_id
+
+  ingress {
+    description     = "App port from App ALB"
+    from_port       = 8000
+    to_port         = 8000
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_alb.id]
   }
 
   ingress {

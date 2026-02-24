@@ -110,3 +110,101 @@ variable "enable_nat_per_az" {
   type        = bool
   default     = false
 }
+
+# ─── RDS ──────────────────────────────────────────────────────────────────────
+variable "db_engine_version" {
+  description = "PostgreSQL engine version"
+  type        = string
+  default     = "16.3"
+}
+
+variable "db_instance_class" {
+  description = "RDS instance type (t3.micro per ticket requirement)"
+  type        = string
+  default     = "db.t3.micro"
+}
+
+variable "db_allocated_storage" {
+  description = "Initial allocated storage in GB"
+  type        = number
+  default     = 20
+}
+
+variable "db_max_allocated_storage" {
+  description = "Max storage for autoscaling in GB"
+  type        = number
+  default     = 100
+}
+
+variable "db_name" {
+  description = "Name of the initial database to create"
+  type        = string
+  default     = "appdb"
+}
+
+variable "db_username" {
+  description = "Master username for the RDS instance"
+  type        = string
+  sensitive   = true
+}
+
+variable "db_password" {
+  description = "Master password for the RDS instance — use TF_VAR_db_password env var in CI/CD"
+  type        = string
+  sensitive   = true
+}
+
+variable "db_multi_az" {
+  description = "Enable Multi-AZ for HA (false for dev, true for prod)"
+  type        = bool
+  default     = false
+}
+
+variable "db_backup_retention_period" {
+  description = "Days to retain automated backups (default AWS settings)"
+  type        = number
+  default     = 7
+}
+
+variable "db_deletion_protection" {
+  description = "Prevent accidental RDS deletion (enable for prod)"
+  type        = bool
+  default     = false
+}
+
+variable "db_skip_final_snapshot" {
+  description = "Skip final snapshot on destroy (true for dev, false for prod)"
+  type        = bool
+  default     = true
+}
+
+variable "db_enable_performance_insights" {
+  description = "Enable RDS Performance Insights"
+  type        = bool
+  default     = false
+}
+
+# ─── EC2 / ASG (Web + App tiers) ──────────────────────────────────────────────
+variable "ec2_instance_type" {
+  description = "EC2 instance type for web and app tier ASGs (t3.micro per ticket)"
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "asg_min_size" {
+  description = "Minimum number of EC2 instances in each ASG"
+  type        = number
+  default     = 1
+}
+
+variable "asg_max_size" {
+  description = "Maximum number of EC2 instances in each ASG"
+  type        = number
+  default     = 3
+}
+
+variable "asg_desired_capacity" {
+  description = "Desired number of running EC2 instances in each ASG"
+  type        = number
+  default     = 2
+}
