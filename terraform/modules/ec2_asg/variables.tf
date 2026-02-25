@@ -48,14 +48,8 @@ variable "user_data" {
 }
 
 # ─── IAM / SSM ────────────────────────────────────────────────────────────────
-variable "enable_ssm" {
-  description = "Set true to attach an IAM instance profile enabling SSM Session Manager shell access (no SSH required). Must be a static value — it drives the iam_instance_profile dynamic block."
-  type        = bool
-  default     = false
-}
-
 variable "iam_instance_profile_name" {
-  description = "Name of the IAM instance profile to attach. Required when enable_ssm = true."
+  description = "Name of the IAM instance profile to attach (grants SSM Session Manager access). AL2023 ships with amazon-ssm-agent pre-installed; only the profile is needed."
   type        = string
   default     = null
 }

@@ -1,0 +1,17 @@
+skip-check:
+  # CKV_AWS_150: Deletion protection disabled intentionally — non-prod environment.
+  # Enabling it would block `terraform destroy` during development iterations.
+  - CKV_AWS_150
+  - CKV_AWS_293
+  # CKV_AWS_2: Internal app ALB listener uses HTTP on port 8000 within the VPC only.
+  # TLS already terminates at the internet-facing web ALB; a private CA for
+  # VPC-internal traffic is out of scope for this workload.
+  - CKV_AWS_2
+
+  # Enhanced monitoring and performance insights not required for non-prod development
+  - CKV_AWS_118
+  - CKV_AWS_353
+
+  # CKV_AWS_157: Multi-AZ disabled intentionally — non-prod environment.
+  # db_multi_az = false is set in terraform.tfvars; enable for prod.
+  - CKV_AWS_157

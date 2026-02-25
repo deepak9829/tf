@@ -58,6 +58,14 @@ resource "aws_db_instance" "main" {
   maintenance_window      = "Mon:04:00-Mon:05:00"
   copy_tags_to_snapshot   = true
 
+  # ── IAM Auth ──────────────────────────────────────────────────────────────────
+  # CKV_AWS_161: allow IAM-based authentication in addition to password auth
+  iam_database_authentication_enabled = true
+
+  # ── Logs ──────────────────────────────────────────────────────────────────────
+  # CKV_AWS_129: export PostgreSQL and upgrade logs to CloudWatch Logs
+  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
+
   # ── Monitoring ────────────────────────────────────────────────────────────────
   performance_insights_enabled = var.enable_performance_insights
   monitoring_interval          = 0 # Increase to 60 to enable Enhanced Monitoring

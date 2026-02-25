@@ -1,15 +1,16 @@
 # ─── WEB TIER SECURITY GROUP (Public EC2) ─────────────────────────────────────
 resource "aws_security_group" "web" {
   name        = "${var.project_name}-${var.environment}-web-sg"
-  description = "Web tier: HTTP/HTTPS public, SSH restricted"
+  description = "Web tier: HTTPS public; shell access via SSM only (no SSH)"
   vpc_id      = var.vpc_id
 
   ingress {
-    description = "HTTP from internet"
+    # CKV_AWS_260: port 80 restricted to VPC CIDR — HTTPS (443) is the external entry point
+    description = "HTTP from VPC only"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.vpc_cidr]
   }
 
   ingress {
@@ -20,20 +21,21 @@ resource "aws_security_group" "web" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  ingress {
-    description = "SSH from admin only"
-    from_port   = 22
-    to_port     = 22
+  # CKV_AWS_382: explicit egress rules instead of catch-all -1
+  egress {
+    description = "HTTPS outbound - SSM agent, package installs, AWS APIs"
+    from_port   = 443
+    to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = [var.admin_ip_cidr]
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
-    description = "All outbound"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "App tier - nginx proxy to App ALB on port 8000"
+    from_port   = 8000
+    to_port     = 8000
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
@@ -49,11 +51,12 @@ resource "aws_security_group" "web_alb" {
   vpc_id      = var.vpc_id
 
   ingress {
-    description = "HTTP from internet"
+    # CKV_AWS_260: port 80 restricted to VPC CIDR — external clients must use HTTPS (443)
+    description = "HTTP from VPC only (internal redirect traffic)"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [var.vpc_cidr]
   }
 
   ingress {
@@ -64,12 +67,13 @@ resource "aws_security_group" "web_alb" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
+  # CKV_AWS_382: explicit egress to web EC2 instances only, not catch-all -1
   egress {
-    description = "All outbound"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "Forward to Web EC2 instances on port 80"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
@@ -92,12 +96,13 @@ resource "aws_security_group" "app_alb" {
     security_groups = [aws_security_group.web.id]
   }
 
+  # CKV_AWS_382: scope egress to App EC2 instances on port 8000 only
   egress {
-    description = "All outbound"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "Forward to App EC2 instances on port 8000"
+    from_port   = 8000
+    to_port     = 8000
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
@@ -109,7 +114,7 @@ resource "aws_security_group" "app_alb" {
 # ─── APP TIER SECURITY GROUP (Private EC2) ────────────────────────────────────
 resource "aws_security_group" "app" {
   name        = "${var.project_name}-${var.environment}-app-sg"
-  description = "App tier: accepts traffic from App ALB only"
+  description = "App tier: accepts traffic from App ALB only; shell access via SSM (no SSH)"
   vpc_id      = var.vpc_id
 
   ingress {
@@ -120,20 +125,21 @@ resource "aws_security_group" "app" {
     security_groups = [aws_security_group.app_alb.id]
   }
 
-  ingress {
-    description = "SSH from admin only"
-    from_port   = 22
-    to_port     = 22
+  # CKV_AWS_382: explicit egress rules instead of catch-all -1
+  egress {
+    description = "HTTPS outbound - SSM agent, package installs, AWS APIs"
+    from_port   = 443
+    to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = [var.admin_ip_cidr]
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
-    description = "All outbound"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "PostgreSQL to RDS"
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
@@ -156,12 +162,13 @@ resource "aws_security_group" "rds" {
     security_groups = [aws_security_group.app.id]
   }
 
+  # CKV_AWS_382: RDS only needs HTTPS to reach AWS APIs (KMS for encryption at rest)
   egress {
-    description = "All outbound"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "HTTPS to AWS APIs (KMS for storage encryption)"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = [var.vpc_cidr]
   }
 
   tags = {
@@ -202,12 +209,21 @@ resource "aws_network_acl" "public" {
     from_port  = 22
     to_port    = 22
   }
+  # CKV_AWS_231: split ephemeral range into two rules to exclude RDP port 3389
   ingress {
     rule_no    = 130
     protocol   = "tcp"
     action     = "allow"
     cidr_block = "0.0.0.0/0"
     from_port  = 1024
+    to_port    = 3388
+  }
+  ingress {
+    rule_no    = 131
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 3390
     to_port    = 65535
   }
 
@@ -234,6 +250,14 @@ resource "aws_network_acl" "app" {
 
   # Allow from VPC only
   ingress {
+    rule_no    = 90
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = var.vpc_cidr
+    from_port  = 80
+    to_port    = 80
+  }
+  ingress {
     rule_no    = 100
     protocol   = "tcp"
     action     = "allow"
@@ -249,12 +273,21 @@ resource "aws_network_acl" "app" {
     from_port  = 22
     to_port    = 22
   }
+  # CKV_AWS_231: split ephemeral range into two rules to exclude RDP port 3389
   ingress {
     rule_no    = 120
     protocol   = "tcp"
     action     = "allow"
     cidr_block = "0.0.0.0/0"
     from_port  = 1024
+    to_port    = 3388
+  }
+  ingress {
+    rule_no    = 121
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 3390
     to_port    = 65535
   }
 

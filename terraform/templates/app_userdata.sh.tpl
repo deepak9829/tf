@@ -5,14 +5,15 @@
 set -euo pipefail
 exec > >(tee /var/log/user-data.log) 2>&1
 
-# ── SSM agent — enable before anything else so the instance is reachable ──────
-# amazon-ssm-agent is pre-installed on AL2023; start it explicitly so it
-# registers with SSM even if the rest of this script fails.
-systemctl enable --now amazon-ssm-agent
-
 dnf update -y
-dnf install -y python3 python3-pip
-pip3 install flask psycopg2-binary gunicorn
+# python3 is sufficient — psycopg2-binary is a pre-compiled wheel that bundles
+# libpq internally, so no gcc/libpq-devel needed. venv ships its own pip.
+dnf install -y python3
+
+# Use a virtualenv to avoid PEP 668 "externally-managed-environment" errors
+# that newer AL2023 AMIs (Python 3.11+) raise for bare pip3 installs.
+python3 -m venv /opt/venv
+/opt/venv/bin/pip install --quiet flask psycopg2-binary gunicorn
 
 # ── Write DB connection config ─────────────────────────────────────────────────
 # ${db_host}, ${db_port}, ${db_name}, ${db_user}, ${db_pass} are substituted
@@ -87,8 +88,19 @@ def init_db():
 @app.route("/health")
 def health():
     """
-    ALB health check: validates DB connectivity.
-    Returns 200 when healthy, 500 when DB is unreachable.
+    Shallow ALB health check — confirms the gunicorn process is alive.
+    Does NOT test DB connectivity so that a transient RDS outage (reboot,
+    maintenance, modification) does not mark ALL instances unhealthy at once
+    and trigger a 502 storm. Use /health/db for deep DB liveness probing.
+    """
+    return jsonify({"status": "healthy"}), 200
+
+
+@app.route("/health/db")
+def health_db():
+    """
+    Deep health check — validates live DB connectivity.
+    Not used by the ALB; call manually to confirm end-to-end DB access.
     """
     try:
         conn = get_conn()
@@ -98,7 +110,7 @@ def health():
         conn.close()
         return jsonify({"status": "healthy", "db": "connected"}), 200
     except Exception as exc:
-        logging.error("Health check failed: %s", exc)
+        logging.error("DB health check failed: %s", exc)
         return jsonify({"status": "unhealthy", "db": str(exc)}), 500
 
 
@@ -109,6 +121,7 @@ def handle(path):
     Writes a row to PostgreSQL for every request, then returns stats.
     Demonstrates end-to-end: Web → App → RDS.
     """
+    init_db()  # idempotent; retries schema creation if startup init_db() failed
     instance_id = socket.getfqdn()
     client_ip   = request.headers.get("X-Real-IP", request.remote_addr)
     req_path    = f"/{path}"
@@ -137,8 +150,15 @@ def handle(path):
     })
 
 
-# ── Entry-point (gunicorn uses --preload so init_db runs once) ────────────────
-init_db()
+# ── Entry-point ────────────────────────────────────────────────────────────────
+# init_db() is attempted at worker startup; wrapped in try/except so a
+# temporary DB outage does NOT crash gunicorn. handle() calls init_db() on
+# every request (idempotent CREATE TABLE IF NOT EXISTS) to ensure the schema
+# exists once the DB is reachable.
+try:
+    init_db()
+except Exception as exc:
+    logging.warning("init_db at startup failed (will retry on first request): %s", exc)
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8000, debug=False)
@@ -147,11 +167,10 @@ APPPY
 # ── Wrapper script (keeps gunicorn flags readable) ────────────────────────────
 cat > /opt/start_app.sh << 'STARTSH'
 #!/bin/bash
-exec /usr/local/bin/gunicorn \
+exec /opt/venv/bin/gunicorn \
     --bind 0.0.0.0:8000 \
     --workers 2 \
     --timeout 60 \
-    --preload \
     --log-level info \
     app:app
 STARTSH
@@ -177,4 +196,6 @@ SVC
 
 systemctl daemon-reload
 systemctl enable app
-systemctl start app
+# || true: systemd Type=simple returns immediately after fork, but guard anyway
+# so a fast-crash gunicorn doesn't exit the user-data script under set -e.
+systemctl start app || true

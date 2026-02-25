@@ -67,3 +67,9 @@ variable "certificate_arn" {
   type        = string
   default     = null
 }
+
+variable "access_logs_bucket" {
+  description = "S3 bucket name for ALB access logs. When set, access logging is enabled (required for CKV_AWS_91)."
+  type        = string
+  default     = null
+}

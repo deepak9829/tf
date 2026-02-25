@@ -8,6 +8,7 @@ moved {
 
 # ─── APPLICATION LOAD BALANCER ────────────────────────────────────────────────
 resource "aws_lb" "main" {
+  #checkov:skip=CKV_AWS_150: Deletion protection intentionally disabled for non-prod environments.
   name               = "${var.project_name}-${var.environment}-${var.tier}-alb"
   internal           = var.internal
   load_balancer_type = "application"
@@ -15,6 +16,19 @@ resource "aws_lb" "main" {
   subnets            = var.subnet_ids
 
   enable_deletion_protection = false
+
+  # CKV_AWS_131: drop invalid HTTP header fields to prevent header injection
+  drop_invalid_header_fields = true
+
+  # CKV_AWS_91: access logging enabled when bucket is provided
+  dynamic "access_logs" {
+    for_each = var.access_logs_bucket != null ? [1] : []
+    content {
+      bucket  = var.access_logs_bucket
+      prefix  = "${var.project_name}-${var.environment}-${var.tier}"
+      enabled = true
+    }
+  }
 
   tags = {
     Name = "${var.project_name}-${var.environment}-${var.tier}-alb"
@@ -54,6 +68,7 @@ resource "aws_lb_target_group" "main" {
 # var.enable_https is a static bool (not derived from a resource attribute),
 # so Terraform can evaluate the dynamic blocks at plan time without error.
 resource "aws_lb_listener" "http" {
+  #checkov:skip=CKV_AWS_2: Internal app ALB (enable_https=false) operates over HTTP within the VPC only. TLS terminates at the internet-facing web ALB; adding a private CA for internal-only traffic is out of scope for this workload.
   load_balancer_arn = aws_lb.main.arn
   port              = var.listener_port
   protocol          = "HTTP"

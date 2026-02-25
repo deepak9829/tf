@@ -36,6 +36,11 @@ locals {
       ManagedBy   = "Terraform"
     }
   )
+
+  # ALB access-log bucket name — kept as a local so it is a plan-time-known
+  # string. Using aws_s3_bucket.alb_logs.id would be "known after apply" for a
+  # new bucket, causing Checkov CKV_AWS_91 to see access_logs = [] in the plan.
+  alb_logs_bucket_name = "${var.project_name}-${var.environment}-alb-logs-${data.aws_caller_identity.current.account_id}"
 }
 
 provider "aws" {
@@ -241,7 +246,85 @@ data "aws_security_group" "app_alb_sg" {
   depends_on = [module.security]
 }
 
+# ─── ALB ACCESS LOGS: S3 bucket ───────────────────────────────────────────────
+# CKV_AWS_91 requires ALB access logging. Bucket name includes account ID
+# to guarantee global uniqueness.
+#
+# ap-south-1 (and all pre-2022 regions) use the ELB service account principal
+# rather than delivery.logs.amazonaws.com. The aws_elb_service_account data
+# source returns the correct account ARN for the current region automatically.
+
+data "aws_caller_identity" "current" {}
+
+data "aws_elb_service_account" "main" {}
+
+resource "aws_s3_bucket" "alb_logs" {
+  bucket        = local.alb_logs_bucket_name
+  force_destroy = true
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-alb-logs"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  bucket                  = aws_s3_bucket.alb_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+
+  rule {
+    id     = "expire-alb-logs"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = 90
+    }
+  }
+}
+
+# Pre-2022 regions (including ap-south-1) deliver ALB access logs via the
+# regional ELB service account, not delivery.logs.amazonaws.com.
+# Only s3:PutObject is required for the ELB account principal.
+resource "aws_s3_bucket_policy" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ELBAccessLogDelivery"
+        Effect = "Allow"
+        Principal = {
+          AWS = data.aws_elb_service_account.main.arn
+        }
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.alb_logs.arn}/*"
+      }
+    ]
+  })
+}
+
 # ─── IAM: SSM Session Manager access for EC2 instances ───────────────────────
+# AL2023 ships with amazon-ssm-agent pre-installed and enabled.
+# Attaching this profile is the only requirement for SSM shell access.
 module "iam" {
   source = "./modules/iam"
 
@@ -326,6 +409,10 @@ module "alb_web" {
   enable_https    = true
   # ARN resolved after apply — safe here because count is controlled by enable_https
   certificate_arn = aws_acm_certificate_validation.web_app.certificate_arn
+
+  # Use the local name (plan-time known) rather than aws_s3_bucket.alb_logs.id
+  # which is "known after apply" for a new bucket and would hide access_logs in plan
+  access_logs_bucket = local.alb_logs_bucket_name
 }
 
 module "asg_web" {
@@ -334,17 +421,14 @@ module "asg_web" {
   project_name      = var.project_name
   environment       = var.environment
   tier              = "web"
-  subnet_ids        = data.aws_subnets.public.ids
+  subnet_ids        = data.aws_subnets.private_app.ids
   security_group_id = data.aws_security_group.web_sg.id
   target_group_arns = [module.alb_web.target_group_arn]
   instance_type     = var.ec2_instance_type
-  user_data         = local.web_user_data
-  min_size          = var.asg_min_size
-  max_size          = var.asg_max_size
-  desired_capacity  = var.asg_desired_capacity
-
-  # SSM Session Manager — allows shell access without SSH or bastion
-  enable_ssm                = true
+  user_data                 = local.web_user_data
+  min_size                  = var.asg_min_size
+  max_size                  = var.asg_max_size
+  desired_capacity          = var.asg_desired_capacity
   iam_instance_profile_name = module.iam.instance_profile_name
 
   # Web instances proxy to App ALB — wait for app layer to be ready
@@ -366,6 +450,10 @@ module "alb_app" {
   listener_port      = 8000
   target_port        = 8000
   health_check_path  = "/health"
+
+  # Use the local name (plan-time known) rather than aws_s3_bucket.alb_logs.id
+  # which is "known after apply" for a new bucket and would hide access_logs in plan
+  access_logs_bucket = local.alb_logs_bucket_name
 }
 
 module "asg_app" {
@@ -378,13 +466,10 @@ module "asg_app" {
   security_group_id = data.aws_security_group.app_sg.id
   target_group_arns = [module.alb_app.target_group_arn]
   instance_type     = var.ec2_instance_type
-  user_data         = local.app_user_data
-  min_size          = var.asg_min_size
-  max_size          = var.asg_max_size
-  desired_capacity  = var.asg_desired_capacity
-
-  # SSM Session Manager — allows shell access without SSH or bastion
-  enable_ssm                = true
+  user_data                 = local.app_user_data
+  min_size                  = var.asg_min_size
+  max_size                  = var.asg_max_size
+  desired_capacity          = var.asg_desired_capacity
   iam_instance_profile_name = module.iam.instance_profile_name
 
   # App instances connect to RDS — ensure DB is provisioned first

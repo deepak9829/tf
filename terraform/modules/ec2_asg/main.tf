@@ -22,12 +22,20 @@ resource "aws_launch_template" "main" {
 
   vpc_security_group_ids = [var.security_group_id]
 
+  # CKV_AWS_79: enforce IMDSv2 — disable IMDSv1 to prevent SSRF credential theft
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
   # User data runs on first boot (base64-encoded script passed from root)
   user_data = var.user_data
 
-  # Attach IAM instance profile only when enable_ssm = true (static bool → plan-time known)
+  # IAM instance profile — attach when provided (grants SSM Session Manager access).
+  # AL2023 ships with amazon-ssm-agent pre-installed; no user-data changes needed.
   dynamic "iam_instance_profile" {
-    for_each = var.enable_ssm ? [1] : []
+    for_each = var.iam_instance_profile_name != null ? [1] : []
     content {
       name = var.iam_instance_profile_name
     }
@@ -40,8 +48,9 @@ resource "aws_launch_template" "main" {
   tag_specifications {
     resource_type = "instance"
     tags = {
-      Name = "${var.project_name}-${var.environment}-${var.tier}-ec2"
-      Tier = var.tier == "web" ? "Web" : "Application"
+      Name       = "${var.project_name}-${var.environment}-${var.tier}-ec2"
+      Tier       = var.tier == "web" ? "Web" : "Application"
+      SSMManaged = "true"
     }
   }
 

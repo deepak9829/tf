@@ -3,9 +3,6 @@
 set -euo pipefail
 exec > >(tee /var/log/user-data.log) 2>&1
 
-# ── SSM agent — enable before anything else so the instance is reachable ──────
-systemctl enable --now amazon-ssm-agent
-
 dnf update -y
 dnf install -y nginx
 
