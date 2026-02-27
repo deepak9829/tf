@@ -54,25 +54,176 @@ RDS       → Internet               ❌  No route
 ## Project Structure
 
 ```
-terraform/
-├── main.tf                  # Provider, backend (partial), module calls
-├── variables.tf             # All input variables
-├── outputs.tf               # Key resource IDs exposed as outputs
-├── terraform.tfvars         # Environment-specific values (not committed)
-├── backends/                # Per-environment S3 backend config
-│   ├── dev.hcl
-│   ├── staging.hcl
-│   └── prod.hcl
-└── modules/
-    ├── vpc/                 # VPC + Internet Gateway
-    ├── subnets/             # All subnets + RDS subnet group
-    ├── routing/             # Route tables, NAT Gateways, EIPs
-    └── security/            # Security Groups + NACLs
+.
+├── .github/
+│   └── workflows/
+│       └── terraform.yml    # CI/CD pipeline (validate → plan → apply)
+└── terraform/
+    ├── main.tf              # Provider, backend (partial), module calls
+    ├── variables.tf         # All input variables
+    ├── outputs.tf           # Key resource IDs exposed as outputs
+    ├── .checkov.yaml        # Checkov skip-check rules for non-prod
+    ├── backends/            # Per-environment S3 backend config (committed)
+    │   ├── dev.hcl
+    │   ├── staging.hcl
+    │   └── prod.hcl
+    ├── environments/        # Per-environment tfvars (NOT committed — stored in S3)
+    │   ├── dev.tfvars
+    │   ├── staging.tfvars
+    │   └── prod.tfvars
+    └── modules/
+        ├── vpc/             # VPC + Internet Gateway
+        ├── subnets/         # All subnets + RDS subnet group
+        ├── routing/         # Route tables, NAT Gateways, EIPs
+        ├── security/        # Security Groups + NACLs
+        ├── alb/             # Application Load Balancers
+        ├── ec2_asg/         # Launch Template + Auto Scaling Group
+        ├── rds/             # RDS PostgreSQL instance
+        └── iam/             # EC2 instance roles and profiles
 ```
 
 ---
 
-## Prerequisites
+## CI/CD — GitHub Actions
+
+The pipeline in [.github/workflows/terraform.yml](.github/workflows/terraform.yml) runs three jobs on every push and pull request.
+
+```
+PR opened / push to branch
+        │
+        ▼
+   resolve          ← maps branch → environment + backend file
+        │
+        ▼
+   plan             ← fmt · validate · plan · checkov · PR comment
+        │
+        ▼ (push to protected branch only)
+   apply            ← gated by GitHub Environment approval (staging/prod)
+```
+
+### Branching strategy
+
+| Branch | Environment | Apply triggered? |
+|--------|-------------|-----------------|
+| `feature/*` → PR into `develop` | `dev` | No — plan + comment only |
+| `develop` | `dev` | Yes — automatic |
+| `staging` | `staging` | Yes — with Environment approval |
+| `main` | `prod` | Yes — with Environment approval |
+
+---
+
+### One-time AWS setup
+
+#### 1. Register the GitHub Actions OIDC provider
+
+Run once per AWS account. No static credentials are ever stored in GitHub.
+
+```bash
+aws iam create-open-id-connect-provider \
+  --url https://token.actions.githubusercontent.com \
+  --client-id-list sts.amazonaws.com \
+  --thumbprint-list \
+    6938fd4d98bab03faadb97b34396831e3780aea1 \
+    1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+# Verify
+aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[*].Arn'
+```
+
+#### 2. Create the IAM role `terraform-cicd-github`
+
+```bash
+# Write the trust policy
+cat > /tmp/trust-terraform-cicd.json << 'EOF'
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {
+      "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+    },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+      },
+      "StringLike": {
+        "token.actions.githubusercontent.com:sub": [
+          "repo:caylent/*",
+          "repo:deepaksaini-caylent/tf:*"
+        ]
+      }
+    }
+  }]
+}
+EOF
+
+# Create the role
+aws iam create-role \
+  --role-name terraform-cicd-github \
+  --assume-role-policy-document file:///tmp/trust-terraform-cicd.json \
+  --description "GitHub Actions OIDC role for Terraform CI/CD" \
+  --tags Key=caylent:owner,Value=deepak.saini@caylent.com
+
+# Attach permissions
+aws iam attach-role-policy \
+  --role-name terraform-cicd-github \
+  --policy-arn arn:aws:iam::aws:policy/PowerUserAccess
+
+# Optional: also attach IAMFullAccess if Terraform manages IAM resources
+aws iam attach-role-policy \
+  --role-name terraform-cicd-github \
+  --policy-arn arn:aws:iam::aws:policy/IAMFullAccess
+
+# Tag the OIDC provider
+aws iam tag-open-id-connect-provider \
+  --open-id-connect-provider-arn \
+    arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com \
+  --tags Key=caylent:owner,Value=deepak.saini@caylent.com
+```
+
+#### 3. Upload tfvars to S3
+
+`environments/*.tfvars` are **not committed to git**. Upload them once to the state bucket so the workflow can pull them at runtime.
+
+```bash
+BUCKET="aws-tf-state-bucket-caylent-internal-demo"
+
+aws s3 cp terraform/environments/dev.tfvars     s3://${BUCKET}/tfvars/dev.tfvars
+aws s3 cp terraform/environments/staging.tfvars s3://${BUCKET}/tfvars/staging.tfvars
+aws s3 cp terraform/environments/prod.tfvars    s3://${BUCKET}/tfvars/prod.tfvars
+
+# Verify
+aws s3 ls s3://${BUCKET}/tfvars/
+```
+
+> Re-upload whenever a tfvar value changes. The workflow always pulls the latest copy before every plan/apply.
+
+---
+
+### GitHub repository secrets
+
+Navigate to **Settings → Secrets and variables → Actions → New repository secret** and add:
+
+| Secret name | Value |
+|-------------|-------|
+| `AWS_ROLE_ARN` | `arn:aws:iam::<ACCOUNT_ID>:role/terraform-cicd-github` |
+
+No AWS access keys are needed — the workflow authenticates exclusively via OIDC.
+
+---
+
+### GitHub Environments (approval gate)
+
+Navigate to **Settings → Environments** and create three environments:
+
+| Environment name | Protection rule |
+|-----------------|----------------|
+| `dev` | None — auto-apply on push to `develop` |
+| `staging` | Recommended: add required reviewers |
+| `prod` | **Required reviewers** — blocks apply until approved |
+
+---
 
 | Tool | Minimum Version | Notes |
 |---|---|---|
@@ -154,16 +305,15 @@ cd terraform/
 
 ### 2. Configure your variables
 
-```bash
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your values
-```
+Edit `terraform/environments/dev.tfvars` with your values.
 
-> ⚠️ `terraform.tfvars` contains sensitive values — it is included in `.gitignore` and should **never be committed**.
+> ⚠️ `environments/*.tfvars` are in `.gitignore` and must **never be committed** — they contain sensitive values such as DB passwords and IP CIDRs. Store them in S3 (see [CI/CD setup](#3-upload-tfvars-to-s3) above).
 
 ### 3. Initialize with environment backend
 
 ```bash
+cd terraform/
+
 # Dev
 terraform init -backend-config="backends/dev.hcl"
 
@@ -178,13 +328,15 @@ terraform init -backend-config="backends/prod.hcl" -reconfigure
 
 ```bash
 terraform validate
-terraform plan -var-file="terraform.tfvars"
+terraform plan -var-file="environments/dev.tfvars" --out tfplan.binary
+terraform show -json tfplan.binary | jq > tfplan.json
+checkov -f tfplan.json --config-file .checkov.yaml
 ```
 
 ### 5. Apply
 
 ```bash
-terraform apply -var-file="terraform.tfvars"
+terraform apply -var-file="environments/dev.tfvars"
 ```
 
 ### 6. View outputs
