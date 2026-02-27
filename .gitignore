@@ -29,7 +29,7 @@ override.tf.json
 # Include override files you do wish to add to version control using negated pattern
 # !example_override.tf
 
-# Terraform plan outputs (stored in S3; never commit binary or JSON plans)
+# Terraform plan outputs (stored in S3; never commit binary or JSON plans )
 *.tfplan
 tfplan.binary
 tfplan.json
