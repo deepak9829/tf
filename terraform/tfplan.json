@@ -1365,6 +1365,7 @@
                     "resource_type": "instance",
                     "tags": {
                       "Name": "three-tier-app-dev-app-ec2",
+                      "SSMManaged": "true",
                       "Tier": "Application"
                     }
                   },
@@ -1645,6 +1646,7 @@
                     "resource_type": "instance",
                     "tags": {
                       "Name": "three-tier-app-dev-web-ec2",
+                      "SSMManaged": "true",
                       "Tier": "Web"
                     }
                   },
@@ -5723,6 +5725,7 @@
               "resource_type": "instance",
               "tags": {
                 "Name": "three-tier-app-dev-app-ec2",
+                "SSMManaged": "true",
                 "Tier": "Application"
               }
             },
@@ -6156,6 +6159,7 @@
               "resource_type": "instance",
               "tags": {
                 "Name": "three-tier-app-dev-web-ec2",
+                "SSMManaged": "true",
                 "Tier": "Web"
               }
             },
@@ -13793,139 +13797,9 @@
   },
   "relevant_attributes": [
     {
-      "resource": "aws_s3_bucket.alb_logs",
+      "resource": "data.aws_elb_service_account.main",
       "attribute": [
         "arn"
-      ]
-    },
-    {
-      "resource": "module.iam.data.aws_iam_policy_document.ec2_trust",
-      "attribute": [
-        "json"
-      ]
-    },
-    {
-      "resource": "data.aws_route53_zone.caylent_dev",
-      "attribute": [
-        "zone_id"
-      ]
-    },
-    {
-      "resource": "data.aws_subnets.public",
-      "attribute": [
-        "ids"
-      ]
-    },
-    {
-      "resource": "module.asg_web.aws_launch_template.main",
-      "attribute": [
-        "latest_version"
-      ]
-    },
-    {
-      "resource": "module.alb_web.aws_lb.main",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "module.subnets.aws_subnet.private_db",
-      "attribute": []
-    },
-    {
-      "resource": "data.aws_subnets.private_app",
-      "attribute": [
-        "ids"
-      ]
-    },
-    {
-      "resource": "module.asg_web.data.aws_ami.amazon_linux_2023",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.iam.aws_iam_role.ec2_ssm",
-      "attribute": [
-        "name"
-      ]
-    },
-    {
-      "resource": "module.alb_app.aws_lb.main",
-      "attribute": [
-        "zone_id"
-      ]
-    },
-    {
-      "resource": "module.asg_app.aws_autoscaling_group.main",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "module.asg_app.aws_launch_template.main",
-      "attribute": [
-        "latest_version"
-      ]
-    },
-    {
-      "resource": "module.rds.aws_db_instance.main",
-      "attribute": [
-        "db_name"
-      ]
-    },
-    {
-      "resource": "module.security.aws_security_group.web_alb",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.alb_web.aws_lb_listener.http",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "aws_route53_record.web_app",
-      "attribute": [
-        "fqdn"
-      ]
-    },
-    {
-      "resource": "module.alb_web.aws_lb_target_group.main",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "module.asg_web.aws_autoscaling_group.main",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "data.aws_security_group.app_sg",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.asg_web.aws_autoscaling_group.main",
-      "attribute": [
-        "name"
-      ]
-    },
-    {
-      "resource": "module.rds.aws_db_instance.main",
-      "attribute": [
-        "username"
-      ]
-    },
-    {
-      "resource": "module.subnets.aws_db_subnet_group.main",
-      "attribute": [
-        "name"
       ]
     },
     {
@@ -13935,32 +13809,10 @@
       ]
     },
     {
-      "resource": "aws_acm_certificate_validation.web_app",
+      "resource": "aws_route53_record.web_app",
       "attribute": [
-        "certificate_arn"
+        "fqdn"
       ]
-    },
-    {
-      "resource": "aws_s3_bucket.alb_logs",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.asg_app.aws_launch_template.main",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "data.aws_security_group.rds",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.subnets.aws_subnet.private_app",
-      "attribute": []
     },
     {
       "resource": "module.alb_web.aws_lb_listener.https[0]",
@@ -13969,69 +13821,7 @@
       ]
     },
     {
-      "resource": "module.asg_app.data.aws_ami.amazon_linux_2023",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.asg_app.aws_autoscaling_group.main",
-      "attribute": [
-        "name"
-      ]
-    },
-    {
-      "resource": "module.iam.aws_iam_instance_profile.ec2_ssm",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "module.iam.aws_iam_role.ec2_ssm",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "data.aws_db_subnet_group.main",
-      "attribute": [
-        "name"
-      ]
-    },
-    {
-      "resource": "aws_acm_certificate.web_app",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "aws_route53_record.cert_validation",
-      "attribute": []
-    },
-    {
-      "resource": "data.aws_security_group.app_alb_sg",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.rds.aws_db_instance.main",
-      "attribute": [
-        "port"
-      ]
-    },
-    {
-      "resource": "module.subnets.aws_subnet.public",
-      "attribute": []
-    },
-    {
-      "resource": "module.alb_app.aws_lb_listener.http",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "data.aws_security_group.web_alb_sg",
+      "resource": "module.security.aws_security_group.web_alb",
       "attribute": [
         "id"
       ]
@@ -14039,69 +13829,7 @@
     {
       "resource": "module.alb_app.aws_lb.main",
       "attribute": [
-        "dns_name"
-      ]
-    },
-    {
-      "resource": "module.routing.aws_eip.nat",
-      "attribute": []
-    },
-    {
-      "resource": "module.vpc.aws_vpc.main",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.alb_web.aws_lb.main",
-      "attribute": [
-        "dns_name"
-      ]
-    },
-    {
-      "resource": "module.alb_web.aws_lb.main",
-      "attribute": [
         "zone_id"
-      ]
-    },
-    {
-      "resource": "module.routing.aws_route_table.private_db",
-      "attribute": []
-    },
-    {
-      "resource": "module.security.aws_security_group.web",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "data.aws_security_group.web_sg",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.security.aws_security_group.app",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.rds.aws_db_instance.main",
-      "attribute": [
-        "endpoint"
-      ]
-    },
-    {
-      "resource": "module.iam.aws_iam_instance_profile.ec2_ssm",
-      "attribute": [
-        "name"
-      ]
-    },
-    {
-      "resource": "module.security.aws_security_group.rds",
-      "attribute": [
-        "id"
       ]
     },
     {
@@ -14117,21 +13845,125 @@
       ]
     },
     {
+      "resource": "module.alb_app.aws_lb.main",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
       "resource": "module.rds.aws_db_instance.main",
       "attribute": [
         "address"
       ]
     },
     {
-      "resource": "module.routing.aws_route_table.public",
+      "resource": "module.alb_web.aws_lb.main",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.alb_web.aws_lb_target_group.main",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.rds.aws_db_instance.main",
+      "attribute": [
+        "endpoint"
+      ]
+    },
+    {
+      "resource": "module.asg_web.data.aws_ami.amazon_linux_2023",
       "attribute": [
         "id"
       ]
     },
     {
-      "resource": "data.aws_elb_service_account.main",
+      "resource": "aws_s3_bucket.alb_logs",
       "attribute": [
         "arn"
+      ]
+    },
+    {
+      "resource": "module.alb_web.aws_lb.main",
+      "attribute": [
+        "zone_id"
+      ]
+    },
+    {
+      "resource": "module.alb_web.aws_lb_listener.https",
+      "attribute": []
+    },
+    {
+      "resource": "module.asg_app.aws_autoscaling_group.main",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.iam.aws_iam_instance_profile.ec2_ssm",
+      "attribute": [
+        "name"
+      ]
+    },
+    {
+      "resource": "module.subnets.aws_subnet.public",
+      "attribute": []
+    },
+    {
+      "resource": "data.aws_security_group.web_sg",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.rds.aws_db_instance.main",
+      "attribute": [
+        "port"
+      ]
+    },
+    {
+      "resource": "module.asg_app.data.aws_ami.amazon_linux_2023",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "data.aws_db_subnet_group.main",
+      "attribute": [
+        "name"
+      ]
+    },
+    {
+      "resource": "data.aws_security_group.app_alb_sg",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "data.aws_security_group.web_alb_sg",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "data.aws_subnets.private_app",
+      "attribute": [
+        "ids"
+      ]
+    },
+    {
+      "resource": "aws_acm_certificate.web_app",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "aws_s3_bucket.alb_logs",
+      "attribute": [
+        "id"
       ]
     },
     {
@@ -14141,11 +13973,149 @@
       ]
     },
     {
-      "resource": "module.routing.aws_nat_gateway.main",
+      "resource": "module.security.aws_security_group.web",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "data.aws_security_group.app_sg",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.asg_app.aws_launch_template.main",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "aws_acm_certificate_validation.web_app",
+      "attribute": [
+        "certificate_arn"
+      ]
+    },
+    {
+      "resource": "module.security.aws_security_group.rds",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.iam.aws_iam_role.ec2_ssm",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.routing.aws_route_table.private_app",
       "attribute": []
     },
     {
-      "resource": "module.alb_app.aws_lb_target_group.main",
+      "resource": "module.asg_web.aws_autoscaling_group.main",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.vpc.aws_vpc.main",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.alb_app.aws_lb_listener.http",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.subnets.aws_db_subnet_group.main",
+      "attribute": [
+        "name"
+      ]
+    },
+    {
+      "resource": "module.iam.aws_iam_role.ec2_ssm",
+      "attribute": [
+        "name"
+      ]
+    },
+    {
+      "resource": "data.aws_subnets.public",
+      "attribute": [
+        "ids"
+      ]
+    },
+    {
+      "resource": "module.vpc.aws_internet_gateway.main",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.alb_web.aws_lb.main",
+      "attribute": [
+        "dns_name"
+      ]
+    },
+    {
+      "resource": "module.routing.aws_eip.nat",
+      "attribute": []
+    },
+    {
+      "resource": "module.alb_web.aws_lb_listener.http",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.security.aws_security_group.app",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "aws_route53_record.cert_validation",
+      "attribute": []
+    },
+    {
+      "resource": "module.asg_web.aws_launch_template.main",
+      "attribute": [
+        "latest_version"
+      ]
+    },
+    {
+      "resource": "module.asg_web.aws_autoscaling_group.main",
+      "attribute": [
+        "name"
+      ]
+    },
+    {
+      "resource": "module.iam.data.aws_iam_policy_document.ec2_trust",
+      "attribute": [
+        "json"
+      ]
+    },
+    {
+      "resource": "module.asg_web.aws_launch_template.main",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.routing.aws_route_table.private_db",
+      "attribute": []
+    },
+    {
+      "resource": "module.alb_app.aws_lb.main",
+      "attribute": [
+        "dns_name"
+      ]
+    },
+    {
+      "resource": "module.rds.aws_db_instance.main",
       "attribute": [
         "arn"
       ]
@@ -14157,13 +14127,61 @@
       ]
     },
     {
-      "resource": "module.alb_web.aws_lb_listener.https",
+      "resource": "module.iam.aws_iam_instance_profile.ec2_ssm",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "data.aws_security_group.rds",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.asg_app.aws_autoscaling_group.main",
+      "attribute": [
+        "name"
+      ]
+    },
+    {
+      "resource": "module.alb_app.aws_lb_target_group.main",
+      "attribute": [
+        "arn"
+      ]
+    },
+    {
+      "resource": "module.routing.aws_route_table.public",
+      "attribute": [
+        "id"
+      ]
+    },
+    {
+      "resource": "module.subnets.aws_subnet.private_db",
       "attribute": []
     },
     {
-      "resource": "module.vpc.aws_internet_gateway.main",
+      "resource": "module.asg_app.aws_launch_template.main",
       "attribute": [
-        "id"
+        "latest_version"
+      ]
+    },
+    {
+      "resource": "module.rds.aws_db_instance.main",
+      "attribute": [
+        "db_name"
+      ]
+    },
+    {
+      "resource": "module.rds.aws_db_instance.main",
+      "attribute": [
+        "username"
+      ]
+    },
+    {
+      "resource": "data.aws_route53_zone.caylent_dev",
+      "attribute": [
+        "zone_id"
       ]
     },
     {
@@ -14173,26 +14191,12 @@
       ]
     },
     {
-      "resource": "module.alb_app.aws_lb.main",
-      "attribute": [
-        "arn"
-      ]
-    },
-    {
-      "resource": "module.asg_web.aws_launch_template.main",
-      "attribute": [
-        "id"
-      ]
-    },
-    {
-      "resource": "module.routing.aws_route_table.private_app",
+      "resource": "module.routing.aws_nat_gateway.main",
       "attribute": []
     },
     {
-      "resource": "module.rds.aws_db_instance.main",
-      "attribute": [
-        "arn"
-      ]
+      "resource": "module.subnets.aws_subnet.private_app",
+      "attribute": []
     }
   ],
   "checks": [
@@ -14269,7 +14273,7 @@
       ]
     }
   ],
-  "timestamp": "2026-02-25T09:09:09Z",
+  "timestamp": "2026-02-26T10:03:19Z",
   "applyable": true,
   "complete": true,
   "errored": false

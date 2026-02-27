@@ -1,0 +1,313 @@
+name: Terraform CI/CD
+
+# ─── Triggers ────────────────────────────────────────────────────────────────
+# PR  → validate + plan (no apply)
+# Push to protected branch → validate + plan + apply (gated by GitHub Environment)
+# workflow_dispatch → manual plan or apply for any environment
+on:
+  push:
+    branches: [develop, staging, main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  pull_request:
+    branches: [develop, staging, main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "dev"
+        type: choice
+        options: [dev, staging, prod]
+      action:
+        description: "Terraform action"
+        required: true
+        default: "plan"
+        type: choice
+        options: [plan, apply]
+
+# ─── Global env ───────────────────────────────────────────────────────────────
+env:
+  TF_VERSION: "1.11.0"
+  AWS_REGION: "ap-south-1"
+  STATE_BUCKET: "aws-tf-state-bucket-caylent-internal-demo"
+
+# ─── Prevent concurrent runs on the same ref ──────────────────────────────────
+# Cancel in-progress only for PRs; never cancel an active apply
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# ─── Minimal default permissions; jobs declare what they need ────────────────
+permissions:
+  contents: read
+
+jobs:
+  # ══════════════════════════════════════════════════════════════════════════════
+  # Job 1 — Map branch/input → environment, IAM role ARN, backend file
+  # ══════════════════════════════════════════════════════════════════════════════
+  resolve:
+    name: Resolve Environment
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.ctx.outputs.environment }}
+      backend:     ${{ steps.ctx.outputs.backend }}
+    steps:
+      - name: Map branch → environment
+        id: ctx
+        run: |
+          # ── Determine source branch ────────────────────────────────────────
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENV="${{ inputs.environment }}"
+          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BRANCH="${{ github.base_ref }}"
+          else
+            BRANCH="${{ github.ref_name }}"
+          fi
+
+          # ── Map branch → environment name ─────────────────────────────────
+          if [[ -z "${ENV:-}" ]]; then
+            case "$BRANCH" in
+              develop) ENV="dev"     ;;
+              staging) ENV="staging" ;;
+              main)    ENV="prod"    ;;
+              *) echo "::error::Branch '$BRANCH' has no environment mapping"; exit 1 ;;
+            esac
+          fi
+
+          # ── Map environment → backend config ──────────────────────────────
+          case "$ENV" in
+            dev)     BACKEND="backends/dev.hcl"     ;;
+            staging) BACKEND="backends/staging.hcl" ;;
+            prod)    BACKEND="backends/prod.hcl"    ;;
+            *) echo "::error::Unknown environment: $ENV"; exit 1 ;;
+          esac
+
+          echo "environment=${ENV}"  >> "$GITHUB_OUTPUT"
+          echo "backend=${BACKEND}"  >> "$GITHUB_OUTPUT"
+          echo "### Environment: \`${ENV}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ══════════════════════════════════════════════════════════════════════════════
+  # Job 2 — Terraform fmt / validate / plan / Checkov
+  # ══════════════════════════════════════════════════════════════════════════════
+  plan:
+    name: Plan (${{ needs.resolve.outputs.environment }})
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write        # OIDC token
+      contents: read
+      pull-requests: write   # PR plan comment
+      security-events: write # Checkov SARIF upload → GitHub Security tab
+    defaults:
+      run:
+        working-directory: terraform
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform ${{ env.TF_VERSION }}
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false   # Needed for clean exit-code capture
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: GHA-${{ github.run_id }}-plan
+
+      # ── Pull tfvars from S3 (not committed to git) ─────────────────────────
+      - name: Download tfvars from S3
+        run: |
+          aws s3 cp \
+            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
+            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
+
+      - name: Terraform Init
+        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+
+      - name: Terraform Format Check
+        id: fmt
+        run: terraform fmt -check -recursive -no-color
+        continue-on-error: true   # Report in PR comment, don't hard-fail here
+
+      - name: Terraform Validate
+        id: validate
+        run: terraform validate -no-color
+
+      # ── Plan with -detailed-exitcode: 0=no-changes, 1=error, 2=changes ──────
+      - name: Terraform Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan \
+            -var-file="environments/${{ needs.resolve.outputs.environment }}.tfvars" \
+            -out tfplan.binary \
+            -detailed-exitcode \
+            -no-color 2>&1 | tee plan.txt
+          PLAN_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          if   [[ $PLAN_EXIT -eq 0 ]]; then echo "changes=false" >> "$GITHUB_OUTPUT"
+          elif [[ $PLAN_EXIT -eq 2 ]]; then echo "changes=true"  >> "$GITHUB_OUTPUT"
+          else  exit 1   # propagate plan errors
+          fi
+
+      - name: Generate JSON plan for Checkov
+        run: terraform show -json tfplan.binary | jq > tfplan.json
+
+      # ── Checkov IaC scan on the JSON plan ─────────────────────────────────
+      # Uses the official bridgecrewio/checkov-action (Docker-based).
+      # 'uses:' steps ignore defaults.run.working-directory, so paths are
+      # relative to GITHUB_WORKSPACE (repo root), not terraform/.
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          file: terraform/tfplan.json
+          framework: terraform_plan               # tells Checkov the input is a plan JSON
+          config_file: terraform/.checkov.yaml    # honours your existing skip-check rules
+          repo_root_for_plan_enrichment: terraform # enriches findings with HCL source lines
+          output_format: cli,sarif                # cli → console; sarif → Security tab
+          output_file_path: console,terraform/results.sarif
+          soft_fail: false                        # hard-fail the job on policy violations
+
+      # Upload SARIF so violations appear in the repo's Security → Code scanning tab
+      - name: Upload Checkov SARIF to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()   # upload even when Checkov step fails so findings are visible
+        with:
+          sarif_file: terraform/results.sarif
+          category: checkov-${{ needs.resolve.outputs.environment }}
+
+      # ── Persist plan binary in S3 so the apply job can retrieve it ─────────
+      - name: Upload plan binary to S3
+        run: |
+          aws s3 cp tfplan.binary \
+            "s3://${{ env.STATE_BUCKET }}/plans/${{ needs.resolve.outputs.environment }}/run-${{ github.run_id }}.tfplan"
+
+      # ── Post a collapsible plan summary on the PR ──────────────────────────
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs   = require('fs');
+            const raw  = fs.readFileSync('terraform/plan.txt', 'utf8');
+            const plan = raw.length > 55000
+              ? raw.slice(0, 55000) + '\n...(output truncated)'
+              : raw;
+
+            const body = [
+              `## Terraform Plan — \`${{ needs.resolve.outputs.environment }}\``,
+              '',
+              `| Check | Status |`,
+              `|-------|--------|`,
+              `| Format \`terraform fmt\` | \`${{ steps.fmt.outcome }}\` |`,
+              `| Validate              | \`${{ steps.validate.outcome }}\` |`,
+              `| Changes detected      | \`${{ steps.plan.outputs.changes }}\` |`,
+              '',
+              '<details><summary>Show Plan Output</summary>',
+              '',
+              '```hcl',
+              plan,
+              '```',
+              '</details>',
+              '',
+              `> Workflow run: \`${{ github.run_id }}\``,
+            ].join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner:        context.repo.owner,
+              repo:         context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const existing = comments.find(c =>
+              c.user.login === 'github-actions[bot]' &&
+              c.body.startsWith('## Terraform Plan')
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner:      context.repo.owner,
+                repo:       context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner:        context.repo.owner,
+                repo:         context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+  # ══════════════════════════════════════════════════════════════════════════════
+  # Job 3 — Terraform Apply (push events only; gated by GitHub Environment)
+  # ══════════════════════════════════════════════════════════════════════════════
+  apply:
+    name: Apply (${{ needs.resolve.outputs.environment }})
+    needs: [resolve, plan]
+    runs-on: ubuntu-latest
+    # Only run on push to protected branches, or manual dispatch with action=apply
+    if: |
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'apply')
+    # GitHub Environment → configure required reviewers for staging/prod here
+    environment: ${{ needs.resolve.outputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform ${{ env.TF_VERSION }}
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: GHA-${{ github.run_id }}-apply
+
+      - name: Download tfvars from S3
+        run: |
+          aws s3 cp \
+            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
+            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
+
+      - name: Terraform Init
+        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+
+      # ── Reuse the exact plan that was reviewed in the plan job ──────────────
+      - name: Download plan from S3
+        run: |
+          aws s3 cp \
+            "s3://${{ env.STATE_BUCKET }}/plans/${{ needs.resolve.outputs.environment }}/run-${{ github.run_id }}.tfplan" \
+            tfplan.binary
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve tfplan.binary
+
+      - name: Write apply summary
+        if: always()
+        run: |
+          echo "### Apply — \`${{ needs.resolve.outputs.environment }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Completed at $(date -u '+%Y-%m-%d %H:%M:%S UTC')"        >> "$GITHUB_STEP_SUMMARY"
