@@ -1,17 +1,81 @@
 skip-check:
-  # CKV_AWS_150: Deletion protection disabled intentionally — non-prod environment.
+  # ── Non-prod intentional settings ──────────────────────────────────────────
+
+  # CKV_AWS_150 / CKV_AWS_293: Deletion protection disabled intentionally.
   # Enabling it would block `terraform destroy` during development iterations.
   - CKV_AWS_150
   - CKV_AWS_293
-  # CKV_AWS_2: Internal app ALB listener uses HTTP on port 8000 within the VPC only.
+
+  # CKV_AWS_157: Multi-AZ disabled intentionally — non-prod environment.
+  # db_multi_az = false; enable for prod.
+  - CKV_AWS_157
+
+  # CKV_AWS_118 / CKV_AWS_353: Enhanced monitoring and performance insights
+  # not required for non-prod development.
+  - CKV_AWS_118
+  - CKV_AWS_353
+
+  # ── Internal VPC-only HTTP traffic (TLS terminates at web ALB) ─────────────
+
+  # CKV_AWS_2: Internal app ALB listener uses HTTP on port 8000 within the VPC.
   # TLS already terminates at the internet-facing web ALB; a private CA for
   # VPC-internal traffic is out of scope for this workload.
   - CKV_AWS_2
 
-  # Enhanced monitoring and performance insights not required for non-prod development
-  - CKV_AWS_118
-  - CKV_AWS_353
+  # CKV_AWS_378: App ALB target group uses HTTP within the VPC.
+  # Same reasoning as CKV_AWS_2 — internal traffic only, TLS at web ALB.
+  - CKV_AWS_378
 
-  # CKV_AWS_157: Multi-AZ disabled intentionally — non-prod environment.
-  # db_multi_az = false is set in terraform.tfvars; enable for prod.
-  - CKV_AWS_157
+  # CKV_AWS_103: TLS version enforcement is inapplicable to HTTP listeners.
+  # The protocol is HTTP (not HTTPS), so TLS version is irrelevant.
+  - CKV_AWS_103
+
+  # CKV2_AWS_20: App ALB is internal (internal=true) and serves VPC traffic only.
+  # HTTP→HTTPS redirect is not applicable to an internal ALB with no HTTPS listener.
+  - CKV2_AWS_20
+
+  # ── False positives from terraform_plan + module boundary analysis ──────────
+
+  # CKV2_AWS_5: Security groups ARE attached to ALBs and ASGs via module variable
+  # references. The plan-time scanner cannot trace cross-module attachment when SG IDs
+  # are passed as variables rather than direct resource references.
+  - CKV2_AWS_5
+
+  # CKV2_AWS_1: NACLs are attached via the inline subnet_ids argument on
+  # aws_network_acl. The plan scanner incorrectly expects separate
+  # aws_network_acl_association resources instead of recognising inline attachment.
+  - CKV2_AWS_1
+
+  # ── VPC observability — out of scope for non-prod ──────────────────────────
+
+  # CKV2_AWS_11: VPC flow logging requires CloudWatch Logs + IAM role.
+  # Out of scope for non-prod development. Enable for staging/prod.
+  - CKV2_AWS_11
+
+  # ── Public ALB WAF — out of scope for non-prod ─────────────────────────────
+
+  # CKV2_AWS_28: WAF integration is cost-prohibitive and out of scope for
+  # non-prod. Enable for staging/prod.
+  - CKV2_AWS_28
+
+  # ── ALB access-log S3 bucket — non-prod acceptable relaxations ─────────────
+
+  # CKV_AWS_18: Meta-logging (access logs for the log bucket itself) creates a
+  # circular dependency and provides no additional operational value here.
+  - CKV_AWS_18
+
+  # CKV_AWS_21: Versioning on an append-only ALB log bucket is unnecessary and
+  # doubles storage cost for no benefit in non-prod.
+  - CKV_AWS_21
+
+  # CKV_AWS_144: Cross-region replication for a transient log bucket is
+  # excessive for non-prod. Enable CRR for prod if required by compliance.
+  - CKV_AWS_144
+
+  # CKV_AWS_145: ALB log bucket uses AES-256 (SSE-S3) default encryption.
+  # KMS encryption for transient log data is excessive for non-prod.
+  - CKV_AWS_145
+
+  # CKV2_AWS_62: Event notifications on an ALB access-log bucket provide no
+  # security or operational value — logs are consumed via S3 read, not events.
+  - CKV2_AWS_62
