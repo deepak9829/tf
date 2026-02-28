@@ -71,16 +71,16 @@ module "subnets" {
 }
 
 module "routing" {
-  source                  = "./modules/routing"
-  project_name            = var.project_name
-  environment             = var.environment
-  vpc_id                  = module.vpc.vpc_id
-  igw_id                  = module.vpc.igw_id
-  public_subnet_ids       = module.subnets.public_subnet_ids
-  private_app_subnet_ids  = module.subnets.private_app_subnet_ids
-  private_db_subnet_ids   = module.subnets.private_db_subnet_ids
-  availability_zones      = var.availability_zones
-  enable_nat_per_az       = var.enable_nat_per_az
+  source                 = "./modules/routing"
+  project_name           = var.project_name
+  environment            = var.environment
+  vpc_id                 = module.vpc.vpc_id
+  igw_id                 = module.vpc.igw_id
+  public_subnet_ids      = module.subnets.public_subnet_ids
+  private_app_subnet_ids = module.subnets.private_app_subnet_ids
+  private_db_subnet_ids  = module.subnets.private_db_subnet_ids
+  availability_zones     = var.availability_zones
+  enable_nat_per_az      = var.enable_nat_per_az
 }
 
 module "security" {
@@ -406,7 +406,7 @@ module "alb_web" {
   health_check_path  = "/health"
 
   # Static bool — drives resource count, must be known at plan time
-  enable_https    = true
+  enable_https = true
   # ARN resolved after apply — safe here because count is controlled by enable_https
   certificate_arn = aws_acm_certificate_validation.web_app.certificate_arn
 
@@ -418,13 +418,13 @@ module "alb_web" {
 module "asg_web" {
   source = "./modules/ec2_asg"
 
-  project_name      = var.project_name
-  environment       = var.environment
-  tier              = "web"
-  subnet_ids        = data.aws_subnets.private_app.ids
-  security_group_id = data.aws_security_group.web_sg.id
-  target_group_arns = [module.alb_web.target_group_arn]
-  instance_type     = var.ec2_instance_type
+  project_name              = var.project_name
+  environment               = var.environment
+  tier                      = "web"
+  subnet_ids                = data.aws_subnets.private_app.ids
+  security_group_id         = data.aws_security_group.web_sg.id
+  target_group_arns         = [module.alb_web.target_group_arn]
+  instance_type             = var.ec2_instance_type
   user_data                 = local.web_user_data
   min_size                  = var.asg_min_size
   max_size                  = var.asg_max_size
@@ -459,13 +459,13 @@ module "alb_app" {
 module "asg_app" {
   source = "./modules/ec2_asg"
 
-  project_name      = var.project_name
-  environment       = var.environment
-  tier              = "app"
-  subnet_ids        = data.aws_subnets.private_app.ids
-  security_group_id = data.aws_security_group.app_sg.id
-  target_group_arns = [module.alb_app.target_group_arn]
-  instance_type     = var.ec2_instance_type
+  project_name              = var.project_name
+  environment               = var.environment
+  tier                      = "app"
+  subnet_ids                = data.aws_subnets.private_app.ids
+  security_group_id         = data.aws_security_group.app_sg.id
+  target_group_arns         = [module.alb_app.target_group_arn]
+  instance_type             = var.ec2_instance_type
   user_data                 = local.app_user_data
   min_size                  = var.asg_min_size
   max_size                  = var.asg_max_size

@@ -56,7 +56,7 @@ resource "aws_route_table" "private_app" {
   vpc_id = var.vpc_id
 
   route {
-    cidr_block     = "0.0.0.0/0"
+    cidr_block = "0.0.0.0/0"
     # If HA NAT: each AZ uses its own NAT GW. If single NAT: all use NAT GW[0]
     nat_gateway_id = var.enable_nat_per_az ? aws_nat_gateway.main[count.index].id : aws_nat_gateway.main[0].id
   }
