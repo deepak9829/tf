@@ -1,0 +1,210 @@
+name: Terraform Destroy
+
+# ─── Manual trigger ONLY — no automatic execution ────────────────────────────
+# Safety guards:
+#   1. Requires the caller to type "destroy" in the confirm input.
+#   2. The destroy job is gated by a GitHub Environment with required reviewers.
+#      Configure reviewers at: Settings → Environments → <env-name>
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment to destroy"
+        required: true
+        type: choice
+        options: [dev, staging, prod]
+      confirm:
+        description: 'Safety check — type exactly "destroy" to proceed'
+        required: true
+        type: string
+
+# ─── Global env ───────────────────────────────────────────────────────────────
+env:
+  TF_VERSION: "1.11.0"
+  AWS_REGION: "ap-south-1"
+  STATE_BUCKET: "aws-tf-state-bucket-caylent-internal-demo"
+
+# ─── Never allow concurrent destroy runs ─────────────────────────────────────
+concurrency:
+  group: terraform-destroy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 1 — Validate confirmation token and resolve backend config
+  # ════════════════════════════════════════════════════════════════════════════
+  validate:
+    name: Validate Confirmation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check confirmation token
+        run: |
+          if [[ "${{ inputs.confirm }}" != "destroy" ]]; then
+            echo "::error::Confirmation failed. You must type exactly 'destroy' in the confirm input."
+            exit 1
+          fi
+          echo "Confirmation accepted. Proceeding with destroy plan for: ${{ inputs.environment }}"
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 2 — Resolve environment → backend file
+  # ════════════════════════════════════════════════════════════════════════════
+  resolve:
+    name: Resolve Environment
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.ctx.outputs.environment }}
+      backend:     ${{ steps.ctx.outputs.backend }}
+    steps:
+      - name: Map environment → backend config
+        id: ctx
+        run: |
+          ENV="${{ inputs.environment }}"
+
+          case "$ENV" in
+            dev)     BACKEND="backends/dev.hcl"     ;;
+            staging) BACKEND="backends/staging.hcl" ;;
+            prod)    BACKEND="backends/prod.hcl"    ;;
+            *) echo "::error::Unknown environment: $ENV"; exit 1 ;;
+          esac
+
+          echo "environment=${ENV}"  >> "$GITHUB_OUTPUT"
+          echo "backend=${BACKEND}"  >> "$GITHUB_OUTPUT"
+
+          echo "### Destroy target: \`${ENV}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 3 — Generate and display the destroy plan (no changes applied yet)
+  # ════════════════════════════════════════════════════════════════════════════
+  plan-destroy:
+    name: Plan Destroy (${{ needs.resolve.outputs.environment }})
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform ${{ env.TF_VERSION }}
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: GHA-${{ github.run_id }}-destroy-plan
+
+      - name: Download tfvars from S3
+        run: |
+          aws s3 cp \
+            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
+            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
+
+      - name: Terraform Init
+        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+
+      # ── Destroy plan — shows exactly what will be removed ──────────────────
+      - name: Terraform Plan Destroy
+        id: plan
+        run: |
+          terraform plan \
+            -destroy \
+            -var-file="environments/${{ needs.resolve.outputs.environment }}.tfvars" \
+            -out tfplan-destroy.binary \
+            -no-color 2>&1 | tee plan-destroy.txt
+
+      # ── Persist destroy plan binary for the destroy job ────────────────────
+      - name: Upload destroy plan to S3
+        run: |
+          aws s3 cp tfplan-destroy.binary \
+            "s3://${{ env.STATE_BUCKET }}/plans/${{ needs.resolve.outputs.environment }}/destroy-${{ github.run_id }}.tfplan"
+
+      # ── Surface the destroy plan in the workflow summary ───────────────────
+      - name: Write plan summary
+        if: always()
+        run: |
+          {
+            echo "### Destroy Plan — \`${{ needs.resolve.outputs.environment }}\`"
+            echo ""
+            echo "> :warning: **The following resources will be permanently deleted after approval.**"
+            echo ""
+            echo '```'
+            cat plan-destroy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ════════════════════════════════════════════════════════════════════════════
+  # Job 4 — Execute destroy (gated by GitHub Environment required reviewers)
+  #
+  # To enforce approval, go to:
+  #   Settings → Environments → <env-name> → Required reviewers
+  # ════════════════════════════════════════════════════════════════════════════
+  destroy:
+    name: "DESTROY (${{ needs.resolve.outputs.environment }}) — awaiting approval"
+    needs: [resolve, plan-destroy]
+    runs-on: ubuntu-latest
+    # GitHub Environment gate — the job pauses here until a required reviewer
+    # approves (or rejects) the deployment in the GitHub UI.
+    environment: ${{ needs.resolve.outputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Terraform ${{ env.TF_VERSION }}
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: GHA-${{ github.run_id }}-destroy
+
+      - name: Download tfvars from S3
+        run: |
+          aws s3 cp \
+            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
+            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
+
+      - name: Terraform Init
+        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+
+      # ── Retrieve the exact plan that was reviewed above ────────────────────
+      - name: Download destroy plan from S3
+        run: |
+          aws s3 cp \
+            "s3://${{ env.STATE_BUCKET }}/plans/${{ needs.resolve.outputs.environment }}/destroy-${{ github.run_id }}.tfplan" \
+            tfplan-destroy.binary
+
+      - name: Terraform Destroy
+        run: terraform apply -auto-approve tfplan-destroy.binary
+
+      - name: Write destroy summary
+        if: always()
+        run: |
+          {
+            echo "### Destroy Complete — \`${{ needs.resolve.outputs.environment }}\`"
+            echo ""
+            echo "Completed at $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo "Triggered by: \`${{ github.actor }}\`"
+            echo "Run ID: \`${{ github.run_id }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
