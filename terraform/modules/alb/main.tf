@@ -1,9 +1,79 @@
 # ─── STATE MIGRATION: listener renamed main → http ────────────────────────────
-# Tells Terraform to rename the existing state entry instead of
-# destroy-then-create, which would hit a "DuplicateListener" API error.
+# Avoids destroy-then-create, which would hit a "DuplicateListener" API error.
 moved {
   from = aws_lb_listener.main
   to   = aws_lb_listener.http
+}
+
+# ─── ALB SECURITY GROUP ───────────────────────────────────────────────────────
+resource "aws_security_group" "main" {
+  name        = "${var.project_name}-${var.environment}-${var.tier}-alb-sg"
+  description = var.tier == "web" ? "Web ALB: HTTP/HTTPS from internet" : "App ALB: port 8000 from Web EC2 tier"
+  vpc_id      = var.vpc_id
+
+  # ── Web ALB: HTTP from VPC + HTTPS from internet ─────────────────────────────
+  dynamic "ingress" {
+    for_each = var.tier == "web" ? [1] : []
+    content {
+      # CKV_AWS_260: port 80 restricted to VPC CIDR — external clients must use HTTPS (443)
+      description = "HTTP from VPC only (internal redirect traffic)"
+      from_port   = 80
+      to_port     = 80
+      protocol    = "tcp"
+      cidr_blocks = [var.vpc_cidr]
+    }
+  }
+
+  dynamic "ingress" {
+    for_each = var.tier == "web" ? [1] : []
+    content {
+      description = "HTTPS from internet"
+      from_port   = 443
+      to_port     = 443
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+
+  # ── App ALB: port 8000 from VPC (Web EC2 instances in private app subnets) ───
+  dynamic "ingress" {
+    for_each = var.tier == "app" ? [1] : []
+    content {
+      description = "App port from Web EC2 tier within VPC"
+      from_port   = 8000
+      to_port     = 8000
+      protocol    = "tcp"
+      cidr_blocks = [var.vpc_cidr]
+    }
+  }
+
+  # CKV_AWS_382: explicit egress to EC2 instances only, not catch-all -1
+  dynamic "egress" {
+    for_each = var.tier == "web" ? [1] : []
+    content {
+      description = "Forward to Web EC2 instances on port 80"
+      from_port   = 80
+      to_port     = 80
+      protocol    = "tcp"
+      cidr_blocks = [var.vpc_cidr]
+    }
+  }
+
+  dynamic "egress" {
+    for_each = var.tier == "app" ? [1] : []
+    content {
+      description = "Forward to App EC2 instances on port 8000"
+      from_port   = 8000
+      to_port     = 8000
+      protocol    = "tcp"
+      cidr_blocks = [var.vpc_cidr]
+    }
+  }
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-${var.tier}-alb-sg"
+    Tier = var.tier == "web" ? "Web" : "Application"
+  }
 }
 
 # ─── APPLICATION LOAD BALANCER ────────────────────────────────────────────────
@@ -12,7 +82,7 @@ resource "aws_lb" "main" {
   name               = "${var.project_name}-${var.environment}-${var.tier}-alb"
   internal           = var.internal
   load_balancer_type = "application"
-  security_groups    = var.security_group_ids
+  security_groups    = [aws_security_group.main.id]
   subnets            = var.subnet_ids
 
   enable_deletion_protection = false
@@ -62,11 +132,7 @@ resource "aws_lb_target_group" "main" {
 }
 
 # ─── HTTP LISTENER ────────────────────────────────────────────────────────────
-# enable_https = false → forward directly to target group (app tier / plain HTTP)
-# enable_https = true  → 301 redirect to HTTPS:443
-#
-# var.enable_https is a static bool (not derived from a resource attribute),
-# so Terraform can evaluate the dynamic blocks at plan time without error.
+# enable_https=false → forward; enable_https=true → 301 redirect to HTTPS:443
 resource "aws_lb_listener" "http" {
   #checkov:skip=CKV_AWS_2: Internal app ALB (enable_https=false) operates over HTTP within the VPC only. TLS terminates at the internet-facing web ALB; adding a private CA for internal-only traffic is out of scope for this workload.
   load_balancer_arn = aws_lb.main.arn
@@ -95,7 +161,6 @@ resource "aws_lb_listener" "http" {
 }
 
 # ─── HTTPS LISTENER ───────────────────────────────────────────────────────────
-# Created only when enable_https = true (static bool → count is plan-time known).
 resource "aws_lb_listener" "https" {
   count = var.enable_https ? 1 : 0
 

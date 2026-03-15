@@ -105,7 +105,7 @@ jobs:
       security-events: write # Checkov SARIF upload → GitHub Security tab
     defaults:
       run:
-        working-directory: terraform
+        working-directory: terraform/environments/${{ needs.resolve.outputs.environment }}
     outputs:
       changes: ${{ steps.plan.outputs.changes }}
     steps:
@@ -124,15 +124,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: GHA-${{ github.run_id }}-plan
 
-      # ── Pull tfvars from S3 (not committed to git) ─────────────────────────
-      - name: Download tfvars from S3
-        run: |
-          aws s3 cp \
-            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
-            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
-
       - name: Terraform Init
-        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+        run: terraform init -backend-config="../../${{ needs.resolve.outputs.backend }}"
 
       - name: Terraform Format Check
         id: fmt
@@ -149,7 +142,7 @@ jobs:
         run: |
           set +e
           terraform plan \
-            -var-file="environments/${{ needs.resolve.outputs.environment }}.tfvars" \
+            -var-file="${{ needs.resolve.outputs.environment }}.tfvars" \
             -out tfplan.binary \
             -detailed-exitcode \
             -no-color 2>&1 | tee plan.txt
@@ -171,12 +164,12 @@ jobs:
       - name: Run Checkov
         uses: bridgecrewio/checkov-action@v12
         with:
-          file: terraform/tfplan.json
+          file: terraform/environments/${{ needs.resolve.outputs.environment }}/tfplan.json
           framework: terraform_plan               # tells Checkov the input is a plan JSON
           config_file: terraform/.checkov.yaml    # honours your existing skip-check rules
-          repo_root_for_plan_enrichment: terraform # enriches findings with HCL source lines
+          repo_root_for_plan_enrichment: terraform/environments/${{ needs.resolve.outputs.environment }}
           output_format: cli,sarif                # cli → console; sarif → Security tab
-          output_file_path: console,terraform/results.sarif
+          output_file_path: console,terraform/environments/${{ needs.resolve.outputs.environment }}/results.sarif
           soft_fail: false                        # hard-fail the job on policy violations
 
       # Upload SARIF so violations appear in the repo's Security → Code scanning tab
@@ -185,7 +178,7 @@ jobs:
         if: always()   # upload even when Checkov step fails so findings are visible
         continue-on-error: true   # skip if Code Scanning / GitHub Advanced Security is not enabled
         with:
-          sarif_file: terraform/results.sarif
+          sarif_file: terraform/environments/${{ needs.resolve.outputs.environment }}/results.sarif
           category: checkov-${{ needs.resolve.outputs.environment }}
 
       # ── Persist plan binary in S3 so the apply job can retrieve it ─────────
@@ -202,7 +195,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const fs   = require('fs');
-            const raw  = fs.readFileSync('terraform/plan.txt', 'utf8');
+            const raw  = fs.readFileSync('terraform/environments/${{ needs.resolve.outputs.environment }}/plan.txt', 'utf8');
             const plan = raw.length > 55000
               ? raw.slice(0, 55000) + '\n...(output truncated)'
               : raw;
@@ -271,7 +264,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: terraform
+        working-directory: terraform/environments/${{ needs.resolve.outputs.environment }}
     steps:
       - uses: actions/checkout@v4
 
@@ -288,14 +281,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: GHA-${{ github.run_id }}-apply
 
-      - name: Download tfvars from S3
-        run: |
-          aws s3 cp \
-            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
-            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
-
       - name: Terraform Init
-        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+        run: terraform init -backend-config="../../${{ needs.resolve.outputs.backend }}"
 
       # ── Reuse the exact plan that was reviewed in the plan job ──────────────
       - name: Download plan from S3

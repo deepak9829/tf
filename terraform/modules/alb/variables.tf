@@ -27,10 +27,11 @@ variable "subnet_ids" {
   type        = list(string)
 }
 
-variable "security_group_ids" {
-  description = "Security group IDs to attach to the ALB"
-  type        = list(string)
+variable "vpc_cidr" {
+  description = "VPC CIDR block — used to scope security group rules"
+  type        = string
 }
+
 
 variable "internal" {
   description = "true = internal ALB (app tier), false = internet-facing (web tier)"
@@ -57,19 +58,19 @@ variable "health_check_path" {
 }
 
 variable "enable_https" {
-  description = "Set true to create an HTTPS:443 listener and redirect HTTP:80 → HTTPS. Must be a static value (not derived from a resource output) because it drives resource count."
+  description = "Create HTTPS:443 listener and redirect HTTP → HTTPS. Must be a static value (drives resource count)."
   type        = bool
   default     = false
 }
 
 variable "certificate_arn" {
-  description = "ACM certificate ARN to attach to the HTTPS listener. Required when enable_https = true."
+  description = "ACM certificate ARN for the HTTPS listener. Required when enable_https = true."
   type        = string
   default     = null
 }
 
 variable "access_logs_bucket" {
-  description = "S3 bucket name for ALB access logs. When set, access logging is enabled (required for CKV_AWS_91)."
+  description = "S3 bucket name for ALB access logs. Omit to disable logging."
   type        = string
   default     = null
 }

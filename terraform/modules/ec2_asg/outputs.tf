@@ -1,3 +1,8 @@
+output "sg_id" {
+  description = "ID of the security group attached to EC2 instances in this ASG"
+  value       = aws_security_group.main.id
+}
+
 output "asg_name" {
   description = "Name of the Auto Scaling Group"
   value       = aws_autoscaling_group.main.name

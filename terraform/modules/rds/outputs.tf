@@ -4,12 +4,12 @@ output "rds_endpoint" {
 }
 
 output "rds_address" {
-  description = "RDS hostname (without port) — use in app connection strings"
+  description = "RDS hostname (without port)"
   value       = aws_db_instance.main.address
 }
 
 output "rds_port" {
-  description = "RDS port (5432 for PostgreSQL)"
+  description = "RDS port"
   value       = aws_db_instance.main.port
 }
 
@@ -32,4 +32,14 @@ output "rds_arn" {
 output "rds_id" {
   description = "RDS instance identifier"
   value       = aws_db_instance.main.id
+}
+
+output "secret_arn" {
+  description = "ARN of the Secrets Manager secret holding RDS credentials"
+  value       = aws_secretsmanager_secret.rds.arn
+}
+
+output "secret_name" {
+  description = "Name of the Secrets Manager secret"
+  value       = aws_secretsmanager_secret.rds.name
 }

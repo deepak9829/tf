@@ -88,7 +88,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: terraform
+        working-directory: terraform/environments/${{ needs.resolve.outputs.environment }}
     steps:
       - uses: actions/checkout@v4
 
@@ -105,14 +105,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: GHA-${{ github.run_id }}-destroy-plan
 
-      - name: Download tfvars from S3
-        run: |
-          aws s3 cp \
-            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
-            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
-
       - name: Terraform Init
-        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+        run: terraform init -backend-config="../../${{ needs.resolve.outputs.backend }}"
 
       # ── Destroy plan — shows exactly what will be removed ──────────────────
       - name: Terraform Plan Destroy
@@ -120,7 +114,7 @@ jobs:
         run: |
           terraform plan \
             -destroy \
-            -var-file="environments/${{ needs.resolve.outputs.environment }}.tfvars" \
+            -var-file="${{ needs.resolve.outputs.environment }}.tfvars" \
             -out tfplan-destroy.binary \
             -no-color 2>&1 | tee plan-destroy.txt
 
@@ -162,7 +156,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: terraform
+        working-directory: terraform/environments/${{ needs.resolve.outputs.environment }}
     steps:
       - uses: actions/checkout@v4
 
@@ -179,14 +173,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: GHA-${{ github.run_id }}-destroy
 
-      - name: Download tfvars from S3
-        run: |
-          aws s3 cp \
-            "s3://${{ env.STATE_BUCKET }}/tfvars/${{ needs.resolve.outputs.environment }}.tfvars" \
-            "environments/${{ needs.resolve.outputs.environment }}.tfvars"
-
       - name: Terraform Init
-        run: terraform init -backend-config="${{ needs.resolve.outputs.backend }}"
+        run: terraform init -backend-config="../../${{ needs.resolve.outputs.backend }}"
 
       # ── Retrieve the exact plan that was reviewed above ────────────────────
       - name: Download destroy plan from S3

@@ -11,8 +11,7 @@ resource "aws_vpc" "main" {
 }
 
 # ─── DEFAULT SECURITY GROUP ────────────────────────────────────────────────────
-# CKV2_AWS_12: Explicitly manage the default SG with no rules so all traffic is
-# denied. AWS creates one per VPC and it's a security risk if left with default rules.
+# CKV2_AWS_12: lock down the AWS-managed default SG to deny all traffic
 resource "aws_default_security_group" "default" {
   vpc_id = aws_vpc.main.id
 

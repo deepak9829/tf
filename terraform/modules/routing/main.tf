@@ -1,6 +1,5 @@
 # ─── ELASTIC IPs FOR NAT GATEWAYS ─────────────────────────────────────────────
-# If enable_nat_per_az = true  → 3 EIPs (one per AZ) for full HA
-# If enable_nat_per_az = false → 1 EIP (single NAT, cost-effective for dev)
+# enable_nat_per_az=true → one EIP per AZ; false → single EIP (cheaper for dev)
 
 locals {
   nat_count = var.enable_nat_per_az ? length(var.availability_zones) : 1
@@ -57,7 +56,6 @@ resource "aws_route_table" "private_app" {
 
   route {
     cidr_block = "0.0.0.0/0"
-    # If HA NAT: each AZ uses its own NAT GW. If single NAT: all use NAT GW[0]
     nat_gateway_id = var.enable_nat_per_az ? aws_nat_gateway.main[count.index].id : aws_nat_gateway.main[0].id
   }
 
@@ -79,7 +77,6 @@ resource "aws_route_table" "private_db" {
   count  = length(var.private_db_subnet_ids)
   vpc_id = var.vpc_id
 
-  # No 0.0.0.0/0 route — DB tier has no internet access
   tags = {
     Name = "${var.project_name}-${var.environment}-db-rt-${count.index + 1}"
     Tier = "Database"

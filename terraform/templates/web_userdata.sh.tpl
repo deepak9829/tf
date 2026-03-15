@@ -7,9 +7,7 @@ dnf update -y
 dnf install -y nginx
 
 # ── Write nginx reverse-proxy config ──────────────────────────────────────────
-# ${app_alb_dns} and ${app_port} are substituted by Terraform templatefile().
-# $host / $remote_addr etc. are nginx variables — kept literal by single-quoted
-# heredoc so the shell does NOT expand them at boot time.
+# Single-quoted heredoc keeps nginx $vars literal; Terraform substitutes ${...} vars.
 cat > /etc/nginx/conf.d/app.conf << 'NGINX_CONF'
 upstream app_backend {
     server ${app_alb_dns}:${app_port};
@@ -19,13 +17,12 @@ upstream app_backend {
 server {
     listen 80 default_server;
 
-    # ALB health check — answered locally, no backend hit
+    # Answered locally — no backend hit
     location = /health {
         return 200 "Web Tier OK\n";
         add_header Content-Type text/plain;
     }
 
-    # All other traffic → App ALB
     location / {
         proxy_pass          http://app_backend;
         proxy_http_version  1.1;

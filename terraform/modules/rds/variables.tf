@@ -8,14 +8,24 @@ variable "environment" {
   type        = string
 }
 
-# ─── NETWORK (resolved via data blocks in root) ───────────────────────────────
-variable "db_subnet_group_name" {
-  description = "Name of the DB subnet group (looked up via data block in root)"
+# ─── NETWORK ──────────────────────────────────────────────────────────────────
+variable "vpc_id" {
+  description = "VPC ID for the RDS security group"
   type        = string
 }
 
-variable "rds_sg_id" {
-  description = "Security group ID for RDS (looked up via data block in root)"
+variable "vpc_cidr" {
+  description = "VPC CIDR block — used to scope security group egress rule"
+  type        = string
+}
+
+variable "db_subnet_group_name" {
+  description = "Name of the DB subnet group"
+  type        = string
+}
+
+variable "app_sg_id" {
+  description = "App EC2 security group ID — granted PostgreSQL ingress to RDS"
   type        = string
 }
 
@@ -54,25 +64,19 @@ variable "db_name" {
 variable "db_username" {
   description = "Master username for the RDS instance"
   type        = string
-  sensitive   = true
-}
-
-variable "db_password" {
-  description = "Master password for the RDS instance"
-  type        = string
-  sensitive   = true
+  default     = "dbadmin"
 }
 
 # ─── HIGH AVAILABILITY ────────────────────────────────────────────────────────
 variable "multi_az" {
-  description = "Enable Multi-AZ deployment for HA (recommended for prod)"
+  description = "Enable Multi-AZ for HA"
   type        = bool
   default     = false
 }
 
 # ─── BACKUPS ──────────────────────────────────────────────────────────────────
 variable "backup_retention_period" {
-  description = "Days to retain automated backups (1-35; 0 disables backups)"
+  description = "Days to retain automated backups (0 disables backups)"
   type        = number
   default     = 7
 }

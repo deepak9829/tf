@@ -18,14 +18,25 @@ variable "tier" {
 }
 
 # ─── NETWORK ──────────────────────────────────────────────────────────────────
+variable "vpc_id" {
+  description = "VPC ID for the EC2 security group"
+  type        = string
+}
+
+variable "vpc_cidr" {
+  description = "VPC CIDR block — used to scope security group ingress/egress rules"
+  type        = string
+}
+
 variable "subnet_ids" {
   description = "Subnet IDs for the ASG (public for web, private for app)"
   type        = list(string)
 }
 
-variable "security_group_id" {
-  description = "Security group ID to attach to EC2 instances"
+variable "alb_sg_id" {
+  description = "ALB security group ID for SG-based ingress rules (app tier). Null for web tier (uses CIDR rules)."
   type        = string
+  default     = null
 }
 
 variable "target_group_arns" {
@@ -36,7 +47,7 @@ variable "target_group_arns" {
 
 # ─── INSTANCE ─────────────────────────────────────────────────────────────────
 variable "instance_type" {
-  description = "EC2 instance type (t3.micro per ticket requirement)"
+  description = "EC2 instance type"
   type        = string
   default     = "t3.micro"
 }
@@ -49,7 +60,7 @@ variable "user_data" {
 
 # ─── IAM / SSM ────────────────────────────────────────────────────────────────
 variable "iam_instance_profile_name" {
-  description = "Name of the IAM instance profile to attach (grants SSM Session Manager access). AL2023 ships with amazon-ssm-agent pre-installed; only the profile is needed."
+  description = "IAM instance profile to attach for SSM access"
   type        = string
   default     = null
 }

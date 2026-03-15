@@ -78,21 +78,18 @@ variable "availability_zones" {
   default     = ["us-east-1a", "us-east-1b", "us-east-1c"]
 }
 
-# Public /26 subnets - Web tier
 variable "public_subnet_cidrs" {
   description = "CIDR blocks for public subnets (Web tier) — /26"
   type        = list(string)
   default     = ["10.0.0.0/26", "10.0.1.0/26", "10.0.2.0/26"]
 }
 
-# Private /24 subnets - App tier
 variable "private_app_subnet_cidrs" {
   description = "CIDR blocks for private subnets (App tier) — /24"
   type        = list(string)
   default     = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
 }
 
-# Private /24 subnets - DB tier
 variable "private_db_subnet_cidrs" {
   description = "CIDR blocks for private subnets (DB/RDS tier) — /24"
   type        = list(string)
@@ -119,7 +116,7 @@ variable "db_engine_version" {
 }
 
 variable "db_instance_class" {
-  description = "RDS instance type (t3.micro per ticket requirement)"
+  description = "RDS instance type"
   type        = string
   default     = "db.t3.micro"
 }
@@ -148,12 +145,6 @@ variable "db_username" {
   sensitive   = true
 }
 
-variable "db_password" {
-  description = "Master password for the RDS instance — use TF_VAR_db_password env var in CI/CD"
-  type        = string
-  sensitive   = true
-}
-
 variable "db_multi_az" {
   description = "Enable Multi-AZ for HA (false for dev, true for prod)"
   type        = bool
@@ -161,7 +152,7 @@ variable "db_multi_az" {
 }
 
 variable "db_backup_retention_period" {
-  description = "Days to retain automated backups (default AWS settings)"
+  description = "Days to retain automated backups"
   type        = number
   default     = 7
 }
@@ -186,7 +177,7 @@ variable "db_enable_performance_insights" {
 
 # ─── EC2 / ASG (Web + App tiers) ──────────────────────────────────────────────
 variable "ec2_instance_type" {
-  description = "EC2 instance type for web and app tier ASGs (t3.micro per ticket)"
+  description = "EC2 instance type for web and app tier ASGs"
   type        = string
   default     = "t3.micro"
 }
@@ -207,4 +198,17 @@ variable "asg_desired_capacity" {
   description = "Desired number of running EC2 instances in each ASG"
   type        = number
   default     = 2
+}
+
+# ─── ROUTE 53 / DNS ───────────────────────────────────────────────────────────
+variable "route53_zone_name" {
+  description = "Route 53 hosted zone domain name (e.g. caylent.dev)"
+  type        = string
+  default     = "caylent.dev"
+}
+
+variable "app_subdomain" {
+  description = "Subdomain prefix for the web application record (e.g. web-app)"
+  type        = string
+  default     = "web-app"
 }

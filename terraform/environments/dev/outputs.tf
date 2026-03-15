@@ -23,21 +23,6 @@ output "db_subnet_group_name" {
   value       = module.subnets.db_subnet_group_name
 }
 
-output "web_sg_id" {
-  description = "Web tier Security Group ID"
-  value       = module.security.web_sg_id
-}
-
-output "app_sg_id" {
-  description = "App tier Security Group ID"
-  value       = module.security.app_sg_id
-}
-
-output "rds_sg_id" {
-  description = "RDS Security Group ID"
-  value       = module.security.rds_sg_id
-}
-
 output "nat_gateway_ids" {
   description = "NAT Gateway IDs"
   value       = module.routing.nat_gateway_ids
@@ -45,7 +30,7 @@ output "nat_gateway_ids" {
 
 # ─── RDS ──────────────────────────────────────────────────────────────────────
 output "rds_endpoint" {
-  description = "RDS connection endpoint (host:port) — use in app config"
+  description = "RDS connection endpoint (host:port)"
   value       = module.rds.rds_endpoint
 }
 
@@ -69,9 +54,14 @@ output "rds_arn" {
   value       = module.rds.rds_arn
 }
 
-# ─── WEB LAYER (Ticket 5) ─────────────────────────────────────────────────────
+output "rds_secret_arn" {
+  description = "ARN of the Secrets Manager secret containing RDS credentials"
+  value       = module.rds.secret_arn
+}
+
+# ─── WEB LAYER ────────────────────────────────────────────────────────────────
 output "web_alb_dns_name" {
-  description = "Internet-facing Web ALB DNS — public entry point for the application"
+  description = "Internet-facing Web ALB DNS"
   value       = module.alb_web.alb_dns_name
 }
 
@@ -85,9 +75,9 @@ output "web_asg_name" {
   value       = module.asg_web.asg_name
 }
 
-# ─── APPLICATION LAYER (Ticket 4) ─────────────────────────────────────────────
+# ─── APPLICATION LAYER ────────────────────────────────────────────────────────
 output "app_alb_dns_name" {
-  description = "Internal App ALB DNS — Web EC2s forward traffic here"
+  description = "Internal App ALB DNS"
   value       = module.alb_app.alb_dns_name
 }
 
@@ -104,7 +94,7 @@ output "app_asg_name" {
 # ─── ACM + DNS ────────────────────────────────────────────────────────────────
 output "web_app_url" {
   description = "Public HTTPS URL for the application"
-  value       = "https://web-app.caylent.dev"
+  value       = "https://${var.app_subdomain}.${var.environment}.${var.route53_zone_name}"
 }
 
 output "acm_certificate_arn" {
@@ -113,17 +103,17 @@ output "acm_certificate_arn" {
 }
 
 output "web_app_dns_record" {
-  description = "Route 53 DNS record pointing to the Web ALB"
+  description = "Route 53 FQDN for the web app"
   value       = aws_route53_record.web_app.fqdn
 }
 
 # ─── IAM / SSM ────────────────────────────────────────────────────────────────
 output "ec2_ssm_role_arn" {
-  description = "ARN of the IAM role attached to EC2 instances (grants SSM Session Manager access)"
+  description = "IAM role ARN attached to EC2 instances"
   value       = module.iam.role_arn
 }
 
 output "ec2_ssm_instance_profile_name" {
-  description = "Name of the IAM instance profile attached to Web and App EC2 instances"
+  description = "IAM instance profile name attached to EC2 instances"
   value       = module.iam.instance_profile_name
 }
