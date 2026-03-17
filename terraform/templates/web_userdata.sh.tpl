@@ -7,7 +7,7 @@ dnf update -y
 dnf install -y nginx
 
 # ── Write nginx reverse-proxy config ──────────────────────────────────────────
-# Single-quoted heredoc keeps nginx $vars literal; Terraform substitutes ${...} vars.
+# Single-quoted heredoc keeps nginx $vars literal; Terraform substitutes template vars.
 cat > /etc/nginx/conf.d/app.conf << 'NGINX_CONF'
 upstream app_backend {
     server ${app_alb_dns}:${app_port};
